@@ -376,19 +376,25 @@
     .contact .email-link:hover { color: var(--gold); }
 
     /* ── PHOTOS (slideshow) ── */
-    .photos { background: var(--navy); }
+    .photos { background: var(--navy); overflow: hidden; }
     .photos .section-header { text-align: center; }
     .photos .section-header h2 { color: white; }
-    .photo-frame { position: relative; max-width: 1000px; margin: 2.5rem auto 0; }
-    .photo-track {
-      display: flex; overflow-x: auto; scroll-snap-type: x mandatory;
-      height: min(60vh, 667px); border-radius: 4px; background: #060d12;
-      scrollbar-width: none;
+    .photo-frame { margin-top: 2.5rem; }
+    /* Full page width, so the neighbouring photos fill the space beside the current one */
+    .photo-stage {
+      position: relative; width: 100vw; margin-left: calc(50% - 50vw);
+      height: min(62vh, 667px); touch-action: pan-y;
     }
-    .photo-track::-webkit-scrollbar { display: none; }
-    .photo-track img {
-      flex: 0 0 100%; width: 100%; height: 100%; object-fit: contain;
-      scroll-snap-align: center; scroll-snap-stop: always;
+    .photo-stage img {
+      position: absolute; left: 50%; top: 50%; border-radius: 4px;
+      opacity: 0; visibility: hidden; user-select: none;
+      transition: transform 0.4s ease, opacity 0.4s ease, visibility 0.4s;
+    }
+    .photo-stage img.is-side { opacity: 0.4; visibility: visible; cursor: pointer; }
+    .photo-stage img.is-side:hover { opacity: 0.65; }
+    .photo-stage img.is-current { opacity: 1; visibility: visible; z-index: 1; }
+    @media (prefers-reduced-motion: reduce) {
+      .photo-stage img { transition: none; }
     }
     .photo-controls {
       display: flex; align-items: center; justify-content: center;
@@ -402,12 +408,12 @@
       transition: background 0.2s, color 0.2s;
     }
     .photo-controls button:hover { background: var(--gold); color: var(--navy); }
-    .photo-controls button:focus-visible, .photo-track:focus-visible {
+    .photo-controls button:focus-visible, .photo-stage:focus-visible {
       outline: 3px solid var(--gold-light); outline-offset: 3px;
     }
     .photo-count { min-width: 4.5rem; text-align: center; font-variant-numeric: tabular-nums; }
     @media (max-width: 520px) {
-      .photo-track { height: 50vh; }
+      .photo-stage { height: 50vh; }
       .photo-controls { gap: 0.5rem; }
       .photo-controls button { flex: 1 0 auto; min-width: 0; padding: 0 0.75rem; font-size: 0.9rem; }
       .photo-count { min-width: 0; white-space: nowrap; font-size: 0.9rem; }
@@ -640,7 +646,7 @@
         <h2>Photos</h2>
       </div>
       <div class="photo-frame" role="group" aria-label="Photos of the cottage">
-        <div class="photo-track" id="photo-track" tabindex="0"></div>
+        <div class="photo-stage" id="photo-stage" tabindex="0"></div>
         <div class="photo-controls">
           <button type="button" id="photo-prev">Previous</button>
           <span class="photo-count" id="photo-count" aria-live="polite"></span>
@@ -777,59 +783,82 @@
       ['img-9366.jpg', 'Winter dusk over the frozen bay'],
       ['img-8450.jpg', 'Snowy yard and bay from the window']
     ];
-    const track = document.getElementById('photo-track');
+    const stage = document.getElementById('photo-stage');
     const photoCount = document.getElementById('photo-count');
     let photoAt = 0;
-    PHOTOS.forEach(([file, alt]) => {
+    let photosNear = false;
+    const slides = PHOTOS.map(([file, alt], i) => {
       const img = document.createElement('img');
       img.alt = alt;
+      img.draggable = false;
       img.dataset.src = 'images/photos/' + file;
-      track.appendChild(img);
+      img.addEventListener('load', layoutPhotos);
+      img.addEventListener('click', () => { if (i !== photoAt) goToPhoto(i); });
+      stage.appendChild(img);
+      return img;
     });
-    // Load only the photo on screen and its neighbours, and only once the section is near
-    let photosNear = false;
-    function loadPhotos() {
-      if (!photosNear) return;
-      [-1, 0, 1].forEach(step => {
-        const img = track.children[(photoAt + step + PHOTOS.length) % PHOTOS.length];
-        if (!img.src) img.src = img.dataset.src;
+    // Steps from the current photo, wrapping so the last photo sits just before the first
+    function stepsAway(i) {
+      const n = slides.length;
+      const d = (i - photoAt + n) % n;
+      return d > n / 2 ? d - n : d;
+    }
+    // Largest size that fits the box without cropping or stretching
+    function fitPhoto(img, maxW, maxH) {
+      const ratio = img.naturalWidth ? img.naturalWidth / img.naturalHeight : 0.75;
+      const w = Math.min(maxW, maxH * ratio);
+      return { w, h: w / ratio };
+    }
+    function layoutPhotos() {
+      const W = stage.clientWidth, H = stage.clientHeight;
+      const main = fitPhoto(slides[photoAt], W * 0.76, H);
+      const gap = Math.min(24, W * 0.03);
+      slides.forEach((img, i) => {
+        const d = stepsAway(i);
+        const size = d === 0 ? main : fitPhoto(img, W * 0.5, H * 0.68);
+        const beside = main.w / 2 + gap + size.w / 2;
+        const x = d === 0 ? 0 : Math.sign(d) * (beside + (Math.abs(d) - 1) * W);
+        img.style.width = size.w + 'px';
+        img.style.height = size.h + 'px';
+        img.style.transform = 'translate(-50%, -50%) translateX(' + x + 'px)';
+        img.classList.toggle('is-current', d === 0);
+        img.classList.toggle('is-side', Math.abs(d) === 1);
+        img.setAttribute('aria-hidden', d === 0 ? 'false' : 'true');
+        // Load only what is on screen plus one more each way, once the section is near
+        if (photosNear && Math.abs(d) <= 2 && !img.src) img.src = img.dataset.src;
       });
     }
-    function showCount() {
-      photoCount.textContent = (photoAt + 1) + ' of ' + PHOTOS.length;
-      loadPhotos();
-    }
     function goToPhoto(i) {
-      photoAt = (i + PHOTOS.length) % PHOTOS.length;
-      showCount();
-      track.scrollTo({ left: photoAt * track.clientWidth, behavior: 'instant' });
+      photoAt = (i + slides.length) % slides.length;
+      photoCount.textContent = (photoAt + 1) + ' of ' + slides.length;
+      layoutPhotos();
     }
-    // Swiping moves the track directly, so read the position back once it settles
-    let settle;
-    track.addEventListener('scroll', () => {
-      clearTimeout(settle);
-      settle = setTimeout(() => {
-        photoAt = Math.round(track.scrollLeft / track.clientWidth);
-        showCount();
-      }, 120);
-    });
-    window.addEventListener('resize', () => {
-      track.scrollTo({ left: photoAt * track.clientWidth, behavior: 'instant' });
-    });
     document.getElementById('photo-prev').addEventListener('click', () => goToPhoto(photoAt - 1));
     document.getElementById('photo-next').addEventListener('click', () => goToPhoto(photoAt + 1));
-    track.addEventListener('keydown', (e) => {
+    stage.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowLeft') { e.preventDefault(); goToPhoto(photoAt - 1); }
       if (e.key === 'ArrowRight') { e.preventDefault(); goToPhoto(photoAt + 1); }
     });
+    // Swipe on phones and tablets
+    let touchX = null;
+    stage.addEventListener('touchstart', (e) => {
+      touchX = e.touches.length === 1 ? e.touches[0].clientX : null;
+    }, { passive: true });
+    stage.addEventListener('touchend', (e) => {
+      if (touchX === null) return;
+      const moved = e.changedTouches[0].clientX - touchX;
+      touchX = null;
+      if (Math.abs(moved) > 40) goToPhoto(photoAt + (moved < 0 ? 1 : -1));
+    });
+    window.addEventListener('resize', layoutPhotos);
     new IntersectionObserver((entries, watcher) => {
       if (entries.some(entry => entry.isIntersecting)) {
         photosNear = true;
-        loadPhotos();
+        layoutPhotos();
         watcher.disconnect();
       }
-    }, { rootMargin: '800px' }).observe(track);
-    showCount();
+    }, { rootMargin: '800px' }).observe(stage);
+    goToPhoto(0);
 
     // ── Lightbox
     const zoomables = document.querySelectorAll('.zoomable');
