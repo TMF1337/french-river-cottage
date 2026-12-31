@@ -412,6 +412,43 @@
     }
     .contact .email-link:hover { color: var(--gold); }
 
+    /* ── PHOTOS (slideshow) ── */
+    .photos { background: var(--navy); }
+    .photos .section-header { text-align: center; }
+    .photos .section-header h2 { color: white; }
+    .photo-frame { position: relative; max-width: 1000px; margin: 2.5rem auto 0; }
+    .photo-track {
+      display: flex; overflow-x: auto; scroll-snap-type: x mandatory;
+      height: min(60vh, 667px); border-radius: 4px; background: #060d12;
+      scrollbar-width: none;
+    }
+    .photo-track::-webkit-scrollbar { display: none; }
+    .photo-track img {
+      flex: 0 0 100%; width: 100%; height: 100%; object-fit: contain;
+      scroll-snap-align: center; scroll-snap-stop: always;
+    }
+    .photo-controls {
+      display: flex; align-items: center; justify-content: center;
+      gap: 1.5rem; margin-top: 1.25rem; color: var(--text-light);
+    }
+    .photo-controls button {
+      min-width: 120px; min-height: 48px; padding: 0 1.25rem;
+      background: transparent; color: var(--gold-light);
+      border: 1px solid var(--gold); border-radius: 3px;
+      font: 600 1rem 'Inter', sans-serif; cursor: pointer;
+      transition: background 0.2s, color 0.2s;
+    }
+    .photo-controls button:hover { background: var(--gold); color: var(--navy); }
+    .photo-controls button:focus-visible, .photo-track:focus-visible {
+      outline: 3px solid var(--gold-light); outline-offset: 3px;
+    }
+    .photo-count { min-width: 4.5rem; text-align: center; font-variant-numeric: tabular-nums; }
+    @media (max-width: 520px) {
+      .photo-track { height: 50vh; }
+      .photo-controls { gap: 0.75rem; }
+      .photo-controls button { min-width: 104px; }
+    }
+
     /* ── FOOTER ── */
     footer {
       background: var(--navy); color: rgba(255,255,255,0.4);
@@ -731,6 +768,23 @@
     </div>
   </section>
 
+  <!-- PHOTOS -->
+  <section class="photos" id="photos">
+    <div class="section-inner">
+      <div class="section-header">
+        <h2>Photos</h2>
+      </div>
+      <div class="photo-frame" role="group" aria-label="Photos of the cottage">
+        <div class="photo-track" id="photo-track" tabindex="0"></div>
+        <div class="photo-controls">
+          <button type="button" id="photo-prev">Previous</button>
+          <span class="photo-count" id="photo-count" aria-live="polite"></span>
+          <button type="button" id="photo-next">Next</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- CONTACT -->
   <section class="contact" id="contact">
     <div class="section-inner reveal">
@@ -779,6 +833,76 @@
       });
     }, { threshold: 0.15 });
     reveals.forEach(el => observer.observe(el));
+
+    // ── Photos slideshow. Add or reorder photos here: [file in images/photos/, description]
+    const PHOTOS = [
+      ['img-4193.jpg', 'Dock, chairs and boat on the bay'],
+      ['img-0607.jpg', 'Sunset behind the pines'],
+      ['img-1397.jpg', 'Paddleboarding in the late sun'],
+      ['img-0598.jpg', 'Evening paddle on the bay'],
+      ['img-0305.jpg', 'String lights in the yard at dusk'],
+      ['img-2979.jpg', 'Sauna door at night'],
+      ['img-2040.jpg', 'Inside the sauna'],
+      ['img-2039.jpg', 'Sauna building'],
+      ['img-1847.jpg', 'Wood fire in the stone fireplace'],
+      ['img-2026.jpg', 'Wood-panelled bedroom with a desk'],
+      ['img-2025.jpg', 'Bathroom with tub and vanity'],
+      ['img-9366.jpg', 'Winter dusk over the frozen bay'],
+      ['img-8450.jpg', 'Snowy yard and bay from the window']
+    ];
+    const track = document.getElementById('photo-track');
+    const photoCount = document.getElementById('photo-count');
+    let photoAt = 0;
+    PHOTOS.forEach(([file, alt]) => {
+      const img = document.createElement('img');
+      img.alt = alt;
+      img.dataset.src = 'images/photos/' + file;
+      track.appendChild(img);
+    });
+    // Load only the photo on screen and its neighbours, and only once the section is near
+    let photosNear = false;
+    function loadPhotos() {
+      if (!photosNear) return;
+      [-1, 0, 1].forEach(step => {
+        const img = track.children[(photoAt + step + PHOTOS.length) % PHOTOS.length];
+        if (!img.src) img.src = img.dataset.src;
+      });
+    }
+    function showCount() {
+      photoCount.textContent = (photoAt + 1) + ' of ' + PHOTOS.length;
+      loadPhotos();
+    }
+    function goToPhoto(i) {
+      photoAt = (i + PHOTOS.length) % PHOTOS.length;
+      showCount();
+      track.scrollTo({ left: photoAt * track.clientWidth, behavior: 'instant' });
+    }
+    // Swiping moves the track directly, so read the position back once it settles
+    let settle;
+    track.addEventListener('scroll', () => {
+      clearTimeout(settle);
+      settle = setTimeout(() => {
+        photoAt = Math.round(track.scrollLeft / track.clientWidth);
+        showCount();
+      }, 120);
+    });
+    window.addEventListener('resize', () => {
+      track.scrollTo({ left: photoAt * track.clientWidth, behavior: 'instant' });
+    });
+    document.getElementById('photo-prev').addEventListener('click', () => goToPhoto(photoAt - 1));
+    document.getElementById('photo-next').addEventListener('click', () => goToPhoto(photoAt + 1));
+    track.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); goToPhoto(photoAt - 1); }
+      if (e.key === 'ArrowRight') { e.preventDefault(); goToPhoto(photoAt + 1); }
+    });
+    new IntersectionObserver((entries, watcher) => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        photosNear = true;
+        loadPhotos();
+        watcher.disconnect();
+      }
+    }, { rootMargin: '800px' }).observe(track);
+    showCount();
 
     // ── Lightbox
     const zoomables = document.querySelectorAll('.zoomable');
